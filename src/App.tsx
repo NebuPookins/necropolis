@@ -959,7 +959,9 @@ export function App() {
     );
   }
 
-  const showUploadCard = servers.length === 0 || showLoader;
+  // A DM-only export has users but no servers; it still has data to triage.
+  const hasData = servers.length > 0 || users.length > 0;
+  const showUploadCard = !hasData || showLoader;
 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -981,7 +983,7 @@ export function App() {
                 ✕ parse error: {parseError}
               </div>
             )}
-            {servers.length > 0 && !parsing && (
+            {hasData && !parsing && (
               <div style={{ marginTop: 12, textAlign: 'center' }}>
                 <button onClick={() => setShowLoader(false)}>cancel — keep existing data</button>
               </div>
@@ -989,7 +991,7 @@ export function App() {
           </div>
         )}
 
-        {servers.length > 0 && !showUploadCard && (
+        {!showUploadCard && (
           <div style={{ position: 'relative', border: '1px solid var(--line)' }}
                className="corner-tl corner-tr">
             <TabBar tab={tab} onTab={setTab} serverCount={servers.length} userCount={users.length} />
@@ -1107,7 +1109,7 @@ export function App() {
         </div>
       </div>
 
-      {servers.length > 0 && !showUploadCard && (
+      {!showUploadCard && (
         <div style={{ flexShrink: 0, borderTop: '1px solid var(--line)', background: 'var(--bg-0)' }} className="corner-bl corner-br">
           <div style={{ maxWidth: 1280, margin: '0 auto' }}>
             <FooterActions
