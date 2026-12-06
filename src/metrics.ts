@@ -16,6 +16,29 @@ export interface LastActivity {
 }
 
 /**
+ * Parse a stored manual date to epoch ms, or null if missing/unparseable.
+ * Date-only values (YYYY-MM-DD, as written by `<input type="date">`) mean
+ * the user's local calendar day, so they resolve to local midnight rather
+ * than the UTC midnight `Date.parse` would give them.
+ */
+export function parseManualDate(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!dateOnly) {
+    const ms = Date.parse(value);
+    return isNaN(ms) ? null : ms;
+  }
+  const [year, month, day] = dateOnly.slice(1).map(Number);
+  // setFullYear, unlike the Date constructor, keeps years 0–99 literal.
+  const d = new Date(0);
+  d.setFullYear(year, month - 1, day);
+  d.setHours(0, 0, 0, 0);
+  // Date rolls impossible days over (Feb 31 → Mar 3); reject them instead.
+  const isRealDay = d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+  return isRealDay ? d.getTime() : null;
+}
+
+/**
  * Resolve when the user last engaged with this entity: the later of the manual
  * activity date and the last message timestamp from the export. Taking the
  * later one keeps a stale manual date from hiding newer messages that a fresh
@@ -25,8 +48,8 @@ export function resolveLastActivity(
   manualActivityAt: string | null | undefined,
   myLastMsg: number | null,
 ): LastActivity | null {
-  const manual = manualActivityAt ? Date.parse(manualActivityAt) : NaN;
-  if (!isNaN(manual) && (myLastMsg === null || manual >= myLastMsg)) return { at: manual, source: 'manual' };
+  const manual = parseManualDate(manualActivityAt);
+  if (manual !== null && (myLastMsg === null || manual >= myLastMsg)) return { at: manual, source: 'manual' };
   return myLastMsg === null ? null : { at: myLastMsg, source: 'export' };
 }
 
@@ -60,16 +83,14 @@ export function computeSparkPotential(
   // score stays on a consistent scale — no overnight tier jumps.
   let notFoundPenalty = 1;
   let notFoundDays: number | null = null;
-  if (m.lastSearchedNotFoundAt) {
-    const t = new Date(m.lastSearchedNotFoundAt).getTime();
-    if (!isNaN(t)) {
-      notFoundDays = Math.max(0, (now - t) / MS_PER_DAY);
-      // First 90 days after a failed search → zero (can't re-spark what you can't find).
-      if (notFoundDays < 90) notFoundPenalty = 0;
-      // Gradual ramp back over the rest of the year.
-      else if (notFoundDays < 365) notFoundPenalty = (notFoundDays - 90) / (365 - 90);
-      // After 1 year: penalty fully decayed
-    }
+  const notFoundAt = parseManualDate(m.lastSearchedNotFoundAt);
+  if (notFoundAt !== null) {
+    notFoundDays = Math.max(0, (now - notFoundAt) / MS_PER_DAY);
+    // First 90 days after a failed search → zero (can't re-spark what you can't find).
+    if (notFoundDays < 90) notFoundPenalty = 0;
+    // Gradual ramp back over the rest of the year.
+    else if (notFoundDays < 365) notFoundPenalty = (notFoundDays - 90) / (365 - 90);
+    // After 1 year: penalty fully decayed
   }
 
   const days = resolveDaysSinceActivity(m.manualActivityAt, user.myLastMsg, now);
@@ -153,9 +174,10 @@ export function deadnessTier(score: number): DeadnessTier {
   return { label: 'GRAVE', color: 'var(--red)', bg: 'var(--red-dim)' };
 }
 
+/** Format a timestamp as the user's local calendar date, or '—' if absent. */
 export function fmtDate(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '—';
-  return new Date(ms).toISOString().slice(0, 10);
+  return localDateString(ms);
 }
 
 /**

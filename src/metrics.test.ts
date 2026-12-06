@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeDeadness, computeSparkPotential, localDateString, resolveLastActivity } from './metrics';
+import { computeDeadness, computeSparkPotential, fmtAgo, fmtDate, localDateString, parseManualDate, resolveLastActivity } from './metrics';
 
 const MS_PER_DAY = 86400000;
 const NOW = 1_700_000_000_000;
@@ -78,5 +78,41 @@ describe('stale manual activity dates', () => {
     const u = user(5, 3);
     expect(computeSparkPotential(u, staleManual, NOW).score)
       .toBe(computeSparkPotential(u, undefined, NOW).score);
+  });
+});
+
+describe('manual date-only values', () => {
+  it('mean local midnight of that calendar day', () => {
+    expect(parseManualDate('2026-12-05')).toBe(new Date(2026, 11, 5).getTime());
+  });
+
+  it('accept full timestamps and reject missing or invalid values', () => {
+    expect(parseManualDate('2026-12-05T10:00:00.000Z')).toBe(Date.parse('2026-12-05T10:00:00.000Z'));
+    expect(parseManualDate(null)).toBeNull();
+    expect(parseManualDate('')).toBeNull();
+    expect(parseManualDate('not a date')).toBeNull();
+    expect(parseManualDate('2026-02-31')).toBeNull();
+  });
+
+  it('keep years before 100 literal', () => {
+    expect(new Date(parseManualDate('0026-12-05') ?? NaN).getFullYear()).toBe(26);
+  });
+
+  it('set to today in the evening reads as today, displayed as the same date', () => {
+    const evening = new Date(2026, 11, 5, 21, 0).getTime();
+    const last = resolveLastActivity(localDateString(evening), null);
+    expect(last).not.toBeNull();
+    expect(fmtDate(last?.at)).toBe('2026-12-05');
+    expect(fmtAgo(last?.at, evening)).toBe('today');
+  });
+});
+
+describe('fmtDate', () => {
+  it('shows the local calendar date of a late-evening message', () => {
+    expect(fmtDate(new Date(2026, 9, 2, 23, 30).getTime())).toBe('2026-10-02');
+  });
+
+  it('shows a dash when there is no date', () => {
+    expect(fmtDate(null)).toBe('—');
   });
 });
