@@ -53,19 +53,21 @@ export function resolveLastActivity(
   return myLastMsg === null ? null : { at: myLastMsg, source: 'export' };
 }
 
-/** Days since the user last engaged with this entity (see {@link resolveLastActivity}). */
-function resolveDaysSinceActivity(
-  manualActivityAt: string | null | undefined,
-  myLastMsg: number | null,
-  now: number,
-): number {
-  const last = resolveLastActivity(manualActivityAt, myLastMsg);
+/** Days since the given last activity, or a long fallback if there was none. */
+function daysSince(last: LastActivity | null, now: number): number {
   return last === null ? NEVER_MESSAGED_DAYS : Math.max(0, (now - last.at) / MS_PER_DAY);
+}
+
+/** Epoch ms of the local midnight that ends the calendar day containing `ms`. */
+function endOfLocalDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(24, 0, 0, 0);
+  return d.getTime();
 }
 
 export function computeDeadness(server: Server, manual: ManualEntry | undefined, now: number): number {
   const m = manual || {};
-  const days = resolveDaysSinceActivity(m.manualActivityAt, server.myLastMsg, now);
+  const days = daysSince(resolveLastActivity(m.manualActivityAt, server.myLastMsg), now);
   const volumeDampener = Math.log(server.myMsgCount + 2);
   const care = m.care ?? 3;
   const careMultiplier = (6 - care) / 3;
@@ -79,11 +81,17 @@ export function computeSparkPotential(
 ): SparkResult {
   const m = manual || {};
 
+  const lastActivity = resolveLastActivity(m.manualActivityAt, user.myLastMsg);
+
   // Not-found penalty: applied as a multiplier on the full formula so the
-  // score stays on a consistent scale — no overnight tier jumps.
+  // score stays on a consistent scale — no overnight tier jumps. Activity on a
+  // later day than the failed search shows the person was found after all, so
+  // it lifts the penalty. Same-day activity is ambiguous and leaves it in place.
   let notFoundPenalty = 1;
   let notFoundDays: number | null = null;
-  const notFoundAt = parseManualDate(m.lastSearchedNotFoundAt);
+  const searchedAt = parseManualDate(m.lastSearchedNotFoundAt);
+  const foundSince = searchedAt !== null && lastActivity !== null && lastActivity.at >= endOfLocalDay(searchedAt);
+  const notFoundAt = foundSince ? null : searchedAt;
   if (notFoundAt !== null) {
     notFoundDays = Math.max(0, (now - notFoundAt) / MS_PER_DAY);
     // First 90 days after a failed search → zero (can't re-spark what you can't find).
@@ -93,7 +101,7 @@ export function computeSparkPotential(
     // After 1 year: penalty fully decayed
   }
 
-  const days = resolveDaysSinceActivity(m.manualActivityAt, user.myLastMsg, now);
+  const days = daysSince(lastActivity, now);
 
   // Volume factor: capped at ~10 messages so past a few messages it stops mattering.
   const cappedCount = Math.min(user.myMsgCount, 10);

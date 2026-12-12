@@ -116,3 +116,37 @@ describe('fmtDate', () => {
     expect(fmtDate(null)).toBe('—');
   });
 });
+
+describe('computeSparkPotential not-found penalty', () => {
+  const day = (d: number, h = 0) => new Date(2026, 5, d, h).getTime();
+  const now = day(20, 12);
+  const isNotFound = (r: { factors: { label: string }[] }) => r.factors.some(f => f.label === 'not-found');
+
+  it('zeroes the score for a recent failed search with no later activity', () => {
+    const r = computeSparkPotential({ myMsgCount: 5, myLastMsg: day(1, 12) }, { lastSearchedNotFoundAt: '2026-06-10' }, now);
+    expect(r.score).toBe(0);
+    expect(isNotFound(r)).toBe(true);
+  });
+
+  it('is lifted by an exported message on a later day than the failed search', () => {
+    const r = computeSparkPotential({ myMsgCount: 5, myLastMsg: day(11, 9) }, { lastSearchedNotFoundAt: '2026-06-10' }, now);
+    const noSearch = computeSparkPotential({ myMsgCount: 5, myLastMsg: day(11, 9) }, undefined, now);
+    expect(r.score).toBe(noSearch.score);
+    expect(isNotFound(r)).toBe(false);
+  });
+
+  it('is lifted by a manual check-in on a later day than the failed search', () => {
+    const r = computeSparkPotential(
+      { myMsgCount: 5, myLastMsg: null },
+      { lastSearchedNotFoundAt: '2026-06-10', manualActivityAt: '2026-06-11' },
+      now,
+    );
+    expect(r.score).toBeGreaterThan(0);
+    expect(isNotFound(r)).toBe(false);
+  });
+
+  it('stays in place for activity on the same day as the failed search', () => {
+    const r = computeSparkPotential({ myMsgCount: 5, myLastMsg: day(10, 23) }, { lastSearchedNotFoundAt: '2026-06-10' }, now);
+    expect(r.score).toBe(0);
+  });
+});
