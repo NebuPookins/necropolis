@@ -172,3 +172,26 @@ describe('parseDiscordExport DM contact names', () => {
     expect(users[0].name).toBe('User 2222');
   });
 });
+
+describe('parseDiscordExport with nothing to triage', () => {
+  it('rejects a zip that has no messages directory', async () => {
+    await expect(parseZip({ 'holiday/photo.txt': 'not an export' })).rejects.toThrow(/messages/i);
+  });
+
+  it('rejects an export that yields no servers or DM contacts', async () => {
+    await expect(parseZip({ 'messages/index.json': '{}' })).rejects.toThrow(/no servers or dm contacts/i);
+  });
+
+  it('says what was unreadable when that is why nothing was found', async () => {
+    await expect(parseZip({ 'messages/c1/channel.json': '{broken' })).rejects.toThrow(/c1/);
+  });
+
+  it('accepts an export that lists servers but has no messages in them', async () => {
+    const { servers } = await parseZip({
+      'messages/index.json': '{}',
+      'servers/index.json': '{"42":"G"}',
+    });
+
+    expect(servers.map(s => s.name)).toEqual(['G']);
+  });
+});

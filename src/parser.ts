@@ -179,6 +179,11 @@ function placeholderUserName(id: string): string {
   return `User ${id.slice(-4)}`;
 }
 
+/**
+ * Parse a Discord data export zip. Rejects when the zip can't be read or holds
+ * no servers or DM contacts, so a resolved result always has something to
+ * triage and callers can safely replace earlier data with it.
+ */
 export async function parseDiscordExport(
   file: File,
   onProgress?: (p: ProgressInfo) => void,
@@ -191,7 +196,7 @@ export async function parseDiscordExport(
   const serversDir = detectDir(zip, 'servers');
 
   if (!messagesDir) {
-    return { servers: [], users: [], issues: ['No Messages/ directory found in the zip'], importedAt: Date.now() };
+    throw new Error('No Messages/ directory found in the zip. Is this a Discord data export that includes messages?');
   }
 
   const msgPrefix = `${messagesDir}/`;
@@ -346,6 +351,11 @@ export async function parseDiscordExport(
       if (g.myLastMsg === null || ts > g.myLastMsg) g.myLastMsg = ts;
       if (g.myFirstMsg === null || ts < g.myFirstMsg) g.myFirstMsg = ts;
     }
+  }
+
+  if (guildMap.size === 0 && userMap.size === 0) {
+    const notices = issues.length > 0 ? ` (${issues.length} unreadable channel(s), first: ${issues[0]})` : '';
+    throw new Error(`No servers or DM contacts found in the zip${notices}`);
   }
 
   return {
